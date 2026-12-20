@@ -63,3 +63,47 @@ test("investment guide is linked from services and distinguishes estimates from 
   assert.match(investment, /\$100,000–\$250,000\+/);
   assert.match(investment, /no es una cotización final/i);
 });
+
+test("sitemap lists canonical pages with accessible markup", async () => {
+  const xml = await (await fetch(baseUrl + "/sitemap.xml")).text();
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  assert.equal(new Set(urls).size, 11);
+  for (const url of urls) {
+    assert.equal(new URL(url).origin, "https://ybestudio.tech");
+    const res = await fetch(baseUrl + new URL(url).pathname);
+    const html = (await res.text()).replace(/<!--[\s\S]*?-->/g, "");
+    assert.equal(res.status, 200);
+    assert.ok(html.includes('rel="canonical" href="' + url + '"'), url);
+    assert.equal(html.match(/<h1\b/gi)?.length, 1, url);
+    assert.doesNotMatch(html, /<img\b(?![^>]*\balt\s*=)[^>]*>/i, url);
+  }
+});
+
+test("staging stays out of search results, production advertises sitemap", async () => {
+  const prior = process.env.SITE_ENV;
+  try {
+    for (const env of ["staging", "production"]) {
+      process.env.SITE_ENV = env;
+      const home = await fetch(baseUrl);
+      assert.equal(home.headers.get("x-robots-tag"), env === "staging" ? "noindex, nofollow" : null);
+      const robots = await (await fetch(baseUrl + "/robots.txt")).text();
+      assert.match(robots, /User-agent: \*/);
+      assert.equal(robots.includes("Sitemap: https://ybestudio.tech/sitemap.xml"), env === "production");
+    }
+  } finally {
+    if (prior === undefined) delete process.env.SITE_ENV;
+    else process.env.SITE_ENV = prior;
+  }
+});
+
+test("missing pages offer navigation, missing assets stay plain text", async () => {
+  const page = await fetch(baseUrl + "/pagina-inexistente");
+  assert.equal(page.status, 404);
+  const html = await page.text();
+  assert.match(html, /Volver al inicio/);
+  assert.doesNotMatch(html, /rel="canonical"/);
+  const asset = await fetch(baseUrl + "/missing.css");
+  assert.equal(asset.status, 404);
+  assert.match(asset.headers.get("content-type"), /text\/plain/);
+});
+
