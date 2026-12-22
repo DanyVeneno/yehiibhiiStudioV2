@@ -1,0 +1,10 @@
+services:
+  web:
+    build: .
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      SITE_ENV: production
+      PORT: "3001"
+    ports:
+      - "127.0.0.1:18082:3001"
